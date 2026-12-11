@@ -58,7 +58,7 @@ This repository includes a ready-to-run [`docker-compose.yml`](docker-compose.ym
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/<your-username>/local-finance-pii-sanitizer.git
+git clone https://github.com/djennings016/local-finance-pii-sanitizer.git
 cd local-finance-pii-sanitizer
 
 # 2. Start n8n and Ollama
