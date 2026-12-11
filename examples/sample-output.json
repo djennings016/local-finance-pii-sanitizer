@@ -1,0 +1,63 @@
+{
+  "month": "2026-03",
+  "processedAt": "2026-03-16T20:00:12.418Z",
+  "transactionCount": 8,
+  "transactions": [
+    {
+      "date": "2026-03-02",
+      "amount": -112.45,
+      "category": "groceries",
+      "bucket": "needs",
+      "description": "grocery store"
+    },
+    {
+      "date": "2026-03-03",
+      "amount": -24.8,
+      "category": "transit",
+      "bucket": "needs",
+      "description": "rideshare"
+    },
+    {
+      "date": "2026-03-04",
+      "amount": 2850,
+      "category": "income",
+      "bucket": "income",
+      "description": "payroll deposit"
+    },
+    {
+      "date": "2026-03-05",
+      "amount": -36.2,
+      "category": "healthcare",
+      "bucket": "needs",
+      "description": "pharmacy"
+    },
+    {
+      "date": "2026-03-07",
+      "amount": -16.49,
+      "category": "subscriptions",
+      "bucket": "wants",
+      "description": "streaming service"
+    },
+    {
+      "date": "2026-03-09",
+      "amount": -58.99,
+      "category": "fitness",
+      "bucket": "wants",
+      "description": "gym membership"
+    },
+    {
+      "date": "2026-03-11",
+      "amount": -18.75,
+      "category": "dining",
+      "bucket": "wants",
+      "description": "fast casual restaurant"
+    },
+    {
+      "date": "2026-03-15",
+      "amount": -1950,
+      "category": "rent",
+      "bucket": "needs",
+      "description": "rent payment"
+    }
+  ]
+}

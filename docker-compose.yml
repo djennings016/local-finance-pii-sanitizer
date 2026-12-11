@@ -1,0 +1,39 @@
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    container_name: n8n-finance-sanitizer
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      - NODE_FUNCTION_ALLOW_BUILTIN=fs,path
+      - GENERIC_TIMEZONE=America/Toronto
+      - TZ=America/Toronto
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./data/drop:/data/drop
+      - ./data/vault:/data/vault
+      - ./data/processed:/data/processed
+    depends_on:
+      - ollama
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama-finance-sanitizer
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    # Uncomment below if you have an NVIDIA GPU with nvidia-container-toolkit installed:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+volumes:
+  n8n_data:
+  ollama_data:

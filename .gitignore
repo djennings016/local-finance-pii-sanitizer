@@ -1,0 +1,12 @@
+# Never commit real bank statements or sanitized personal outputs
+data/drop/*
+data/vault/*
+data/processed/*
+!data/drop/.gitkeep
+!data/vault/.gitkeep
+!data/processed/.gitkeep
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.env

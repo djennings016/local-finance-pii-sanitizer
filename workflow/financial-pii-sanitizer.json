@@ -1,0 +1,416 @@
+{
+  "name": "Local Finance PII Sanitizer",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtHour": 20
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        304
+      ],
+      "id": "sa2-trigger",
+      "name": "Weekly Schedule"
+    },
+    {
+      "parameters": {
+        "jsCode": "const fs = require('fs');\nconst dropDir = '/data/drop';\nif (!fs.existsSync(dropDir)) {\n  fs.mkdirSync(dropDir, { recursive: true });\n}\nconst files = fs.readdirSync(dropDir).filter(f => f.endsWith('.csv') || f.endsWith('.pdf'));\nif (files.length === 0) {\n  return [{ json: { noFiles: true, message: 'No CSV or PDF files found in /data/drop/' } }];\n}\nconst results = [];\nfor (const file of files) {\n  const ext = file.split('.').pop().toLowerCase();\n  const filePath = `${dropDir}/${file}`;\n  if (ext === 'csv') {\n    const content = fs.readFileSync(filePath, 'utf8');\n    results.push({ json: { fileName: file, fileType: 'csv', content: content } });\n  } else if (ext === 'pdf') {\n    const binary = fs.readFileSync(filePath);\n    results.push({\n      json: { fileName: file, fileType: 'pdf', filePath: filePath },\n      binary: {\n        data: {\n          data: binary.toString('base64'),\n          mimeType: 'application/pdf',\n          fileName: file\n        }\n      }\n    });\n  }\n}\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        304
+      ],
+      "id": "sa2-readfiles",
+      "name": "Read Files"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.noFiles }}",
+              "value2": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        448,
+        304
+      ],
+      "id": "sa2-checkfiles",
+      "name": "No Files Found?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.fileType }}",
+              "value2": "csv"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        672,
+        304
+      ],
+      "id": "sa2-filetype",
+      "name": "File Type?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const csvContent = $json.content || '';\nconst cleanContent = csvContent.replace(/^\\uFEFF/, '');\nconst lines = cleanContent.trim().split('\\n');\nif (lines.length < 2) {\n  return [{ json: { text: '', _sourceFile: $json.fileName } }];\n}\n\nconst parseLine = (line) => {\n  const result = [];\n  let current = '';\n  let inQuotes = false;\n  for (let i = 0; i < line.length; i++) {\n    const ch = line[i];\n    if (ch === '\"') { inQuotes = !inQuotes; continue; }\n    if (ch === ',' && !inQuotes) { result.push(current.trim()); current = ''; continue; }\n    current += ch;\n  }\n  result.push(current.trim());\n  return result;\n};\n\nconst headers = parseLine(lines[0]);\nconst dateIdx = headers.findIndex(h => h.toLowerCase().includes('date'));\nconst desc1Idx = headers.findIndex(h => h.toLowerCase().includes('description 1') || h.toLowerCase().includes('desc 1'));\nconst desc2Idx = headers.findIndex(h => h.toLowerCase().includes('description 2') || h.toLowerCase().includes('desc 2'));\nconst descIdx = headers.findIndex(h => h.toLowerCase().includes('description') && !h.toLowerCase().includes('description 2') && !h.toLowerCase().includes('description 1'));\nconst amtIdx = headers.findIndex(h => h.toLowerCase().includes('cad') || h.toLowerCase().includes('amount') || h.toLowerCase().includes('amt') || h.toLowerCase().includes('value'));\n\nlet textBlock = '';\nfor (let i = 1; i < lines.length; i++) {\n  const values = parseLine(lines[i]);\n  if (values.length < 2) continue;\n  let description = '';\n  if (desc1Idx >= 0) description = values[desc1Idx] || '';\n  if (desc2Idx >= 0 && values[desc2Idx]) description = description + ' ' + values[desc2Idx];\n  if (!description && descIdx >= 0) description = values[descIdx] || '';\n  const amount = amtIdx >= 0 ? values[amtIdx] || '' : '';\n  const date = dateIdx >= 0 ? values[dateIdx] || '' : '';\n  if (!description && !amount) continue;\n  textBlock += `${date} | ${description.trim()} | ${amount}\\n`;\n}\n\nreturn { json: { text: textBlock, _sourceFile: $json.fileName, _fileType: 'csv' } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        208
+      ],
+      "id": "sa2-prepcsv",
+      "name": "Prep CSV Text"
+    },
+    {
+      "parameters": {
+        "operation": "pdfExtract"
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        880,
+        400
+      ],
+      "id": "sa2-extractpdf",
+      "name": "Extract PDF Text"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { text: $json.text || '', _sourceFile: $('Read Files').item.json.fileName, _fileType: 'pdf' } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1104,
+        400
+      ],
+      "id": "sa2-preppdf",
+      "name": "Prep PDF Text"
+    },
+    {
+      "parameters": {
+        "model": "qwen2.5:7b",
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        1104,
+        608
+      ],
+      "id": "sa2-ollama",
+      "name": "Ollama Model"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a financial transaction sanitizer. Below is a list of transactions from a bank or credit card statement, formatted as: date | description | amount\n\nTRANSACTIONS:\n{{ $json.text }}\n\nExtract ALL transactions. For each, output a JSON object:\n{\n  \"date\": \"YYYY-MM-DD\",\n  \"amount\": <number, negative for debits, positive for credits>,\n  \"category\": \"<one of: groceries, dining, transit, subscriptions, fitness, entertainment, travel, healthcare, utilities, rent, income, transfer, fees, other>\",\n  \"bucket\": \"<one of: needs, wants, savings, income>\",\n  \"description\": \"<generic merchant type only, e.g. 'grocery store', 'rideshare', 'fast food', 'pharmacy'. NO specific merchant names, NO addresses, NO account numbers, NO personal names>\"\n}\n\nStrip ALL personally identifiable information.\n\nOutput ONLY a JSON array of transaction objects. No other text. If you cannot parse any transactions, output: []"
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        1328,
+        208
+      ],
+      "id": "sa2-categorize-csv",
+      "name": "Categorize Transactions"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a financial transaction sanitizer. Below is the text extracted from a bank or credit card statement.\n\nSTATEMENT TEXT:\n{{ $json.text }}\n\nExtract ALL transactions. For each, output a JSON object:\n{\n  \"date\": \"YYYY-MM-DD\",\n  \"amount\": <number, negative for debits, positive for credits>,\n  \"category\": \"<one of: groceries, dining, transit, subscriptions, fitness, entertainment, travel, healthcare, utilities, rent, income, transfer, fees, other>\",\n  \"bucket\": \"<one of: needs, wants, savings, income>\",\n  \"description\": \"<generic merchant type only>\"\n}\n\nStrip ALL personally identifiable information.\n\nOutput ONLY a JSON array of transaction objects. No other text. If you cannot parse any transactions, output: []"
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        1328,
+        400
+      ],
+      "id": "sa2-categorize-pdf",
+      "name": "Categorize PDF"
+    },
+    {
+      "parameters": {
+        "jsCode": "const text = $json.text || $json.output || JSON.stringify($json);\ntry {\n  const arrayMatch = text.match(/\\[[\\s\\S]*\\]/);\n  if (arrayMatch) {\n    const arr = JSON.parse(arrayMatch[0]);\n    return arr.map(tx => ({ json: tx }));\n  }\n  const jsonMatch = text.match(/\\{[\\s\\S]*\\}/);\n  if (jsonMatch) {\n    return [{ json: JSON.parse(jsonMatch[0]) }];\n  }\n  return [{ json: { error: 'No JSON found', raw: text.substring(0, 200) } }];\n} catch (e) {\n  return [{ json: { error: e.message, raw: text.substring(0, 200) } }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1552,
+        208
+      ],
+      "id": "sa2-parsecsv-json",
+      "name": "Parse CSV JSON"
+    },
+    {
+      "parameters": {
+        "jsCode": "const text = $json.text || $json.output || JSON.stringify($json);\ntry {\n  const arrayMatch = text.match(/\\[[\\s\\S]*\\]/);\n  if (arrayMatch) {\n    const arr = JSON.parse(arrayMatch[0]);\n    return arr.map(tx => ({ json: tx }));\n  }\n  const jsonMatch = text.match(/\\{[\\s\\S]*\\}/);\n  if (jsonMatch) {\n    return [{ json: JSON.parse(jsonMatch[0]) }];\n  }\n  return [{ json: { error: 'No JSON found', raw: text.substring(0, 200) } }];\n} catch (e) {\n  return [{ json: { error: e.message, raw: text.substring(0, 200) } }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1552,
+        400
+      ],
+      "id": "sa2-parsepdf-json",
+      "name": "Parse PDF JSON"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst transactions = items\n  .filter(item => item.json && item.json.date && !item.json.error)\n  .map(item => item.json);\n\nconst month = new Date().toISOString().slice(0, 7);\nconst now = new Date().toISOString();\n\nreturn {\n  json: {\n    month: month,\n    processedAt: now,\n    transactionCount: transactions.length,\n    transactions: transactions\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        304
+      ],
+      "id": "sa2-aggregate",
+      "name": "Aggregate"
+    },
+    {
+      "parameters": {
+        "jsCode": "const fs = require('fs');\nconst vaultDir = '/data/vault';\nif (!fs.existsSync(vaultDir)) {\n  fs.mkdirSync(vaultDir, { recursive: true });\n}\nconst data = $json;\nconst month = data.month;\nconst outputPath = `${vaultDir}/transactions-${month}.json`;\nfs.writeFileSync(outputPath, JSON.stringify(data, null, 2));\nreturn { json: { written: true, path: outputPath, count: data.transactionCount } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1984,
+        304
+      ],
+      "id": "sa2-writevault",
+      "name": "Write to Vault"
+    },
+    {
+      "parameters": {
+        "jsCode": "const fs = require('fs');\nconst path = require('path');\nconst dropDir = '/data/drop';\nconst processedDir = '/data/processed';\nif (!fs.existsSync(processedDir)) {\n  fs.mkdirSync(processedDir, { recursive: true });\n}\nconst files = fs.readdirSync(dropDir).filter(f => f.endsWith('.csv') || f.endsWith('.pdf'));\nlet moved = 0;\nfor (const file of files) {\n  const src = path.join(dropDir, file);\n  const dst = path.join(processedDir, `${Date.now()}_${file}`);\n  fs.copyFileSync(src, dst);\n  fs.unlinkSync(src);\n  moved++;\n}\nreturn { json: { moved: moved, message: `Moved ${moved} files to processed/` } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2208,
+        304
+      ],
+      "id": "sa2-cleanup",
+      "name": "Move Processed Files"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        672,
+        608
+      ],
+      "id": "sa2-nofiles",
+      "name": "No Files (Skip)"
+    }
+  ],
+  "connections": {
+    "Weekly Schedule": {
+      "main": [
+        [
+          {
+            "node": "Read Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Files": {
+      "main": [
+        [
+          {
+            "node": "No Files Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "No Files Found?": {
+      "main": [
+        [
+          {
+            "node": "No Files (Skip)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "File Type?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "File Type?": {
+      "main": [
+        [
+          {
+            "node": "Prep CSV Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extract PDF Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prep CSV Text": {
+      "main": [
+        [
+          {
+            "node": "Categorize Transactions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract PDF Text": {
+      "main": [
+        [
+          {
+            "node": "Prep PDF Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prep PDF Text": {
+      "main": [
+        [
+          {
+            "node": "Categorize PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Categorize Transactions",
+            "type": "ai_languageModel",
+            "index": 0
+          },
+          {
+            "node": "Categorize PDF",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Categorize Transactions": {
+      "main": [
+        [
+          {
+            "node": "Parse CSV JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Categorize PDF": {
+      "main": [
+        [
+          {
+            "node": "Parse PDF JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse CSV JSON": {
+      "main": [
+        [
+          {
+            "node": "Aggregate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse PDF JSON": {
+      "main": [
+        [
+          {
+            "node": "Aggregate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate": {
+      "main": [
+        [
+          {
+            "node": "Write to Vault",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write to Vault": {
+      "main": [
+        [
+          {
+            "node": "Move Processed Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {}
+}
